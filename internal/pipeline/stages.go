@@ -279,6 +279,15 @@ func (s *Stage) summarize(ctx context.Context, article storage.Article, wantMode
 		record(false, reason)
 		return &article, nil
 	}
+	if ai.SaysNothingToSummarize(summary) {
+		// The body got past the prose check but held no article (a
+		// disclaimer, navigation, a title and a link), and the model said so.
+		reason := "model reported nothing to summarize"
+		s.Formatter.Debug("marking article %d summarization skipped: %s", article.ID, reason)
+		s.Store.MarkSummarizationSkipped(article.ID, reason, result.Model) //nolint:errcheck
+		record(false, reason)
+		return &article, nil
+	}
 	if maxLen > 0 && len(summary) > maxLen+maxLen*15/100 {
 		reason := fmt.Sprintf("summary exceeds max length by >15%% (%d > %d)", len(summary), maxLen)
 		s.Formatter.Warning("marking article %d summarization skipped: %s", article.ID, reason)
