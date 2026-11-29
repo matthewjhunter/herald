@@ -20,7 +20,7 @@ They exist so that the model behind herald can change without losing what the pr
 
 **Current.** Everything that reads a summary reads the current row: the article page, the inline summaries on list pages, the embedder (which prefixes the summary to every chunk), group summaries, and the unsummarized queue. They all join on `is_current`, so a longer history never shows up as duplicate articles.
 
-**Writing.** A new summary is appended and becomes current; the row it replaces stays, no longer current. A skip marker is appended too, and names the model that failed when one was asked. It becomes current only if the article has no summary text on record. One model failing to compress an article does not take away the summary another model produced.
+**Writing.** A new summary is appended and becomes current; the row it replaces stays, no longer current. A skip marker is appended too, and names the model that failed when one was asked. It becomes current only if the article has no summary text on record. One model failing to compress an article does not take away the summary another model produced. A reply that the input held nothing to summarize (a body that is only a disclaimer, navigation or images) is recorded as a skip marker too. Migration 0025 converted the replies stored before that rule existed, and there the marker stays current even over earlier text: for a body with no article in it, the earlier text was a description of the title or an invention.
 
 Because the embedder uses the current summary, changing which row is current leaves that article's embedding built from the old one until it is re-embedded.
 

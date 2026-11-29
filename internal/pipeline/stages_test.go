@@ -535,6 +535,28 @@ func TestSummarizeStage(t *testing.T) {
 		}
 	})
 
+	// A model handed a body that is only a disclaimer or navigation says so in
+	// place of summarizing. That reply is not a summary: cached, it would be
+	// shown to readers and prefixed to the article's embedding chunks.
+	t.Run("a reply that there is nothing to summarize is a deterministic skip", func(t *testing.T) {
+		st.AI.(*fakeAI).summarizeFn = func(string, string) (string, error) {
+			return "The provided text contains no substantive article content to summarize.", nil
+		}
+		a := seed(t, store, feedID, "nothing", summarizableBody)
+		mustPass(a)
+		out := st.Summarize(context.Background(), []storage.Article{a})
+		if len(out) != 1 {
+			t.Fatalf("deterministically-skipped article should still advance, got %v", ids(out))
+		}
+		got, _ := store.GetArticleSummary(a.ID)
+		if got == nil {
+			t.Fatal("expected a skip row so the article is not retried forever")
+		}
+		if got.AISummary != "" || got.SkipReason == "" || got.Model != "fake-model" {
+			t.Errorf("skip row = text %q reason %q model %q, want no text, a reason and fake-model", got.AISummary, got.SkipReason, got.Model)
+		}
+	})
+
 	// A body with no prose in it — an editorial cartoon whose whole content is
 	// an image, or an excerpt that is nothing but the feed plugin's "appeared
 	// first on" footer — gives the model nothing to compress, and a model given
