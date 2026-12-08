@@ -47,6 +47,12 @@ var emailRe = regexp.MustCompile(
 // treated as a truncated excerpt.
 const minTextChars = 500
 
+// imagePostMaxCaptionChars is the most visible text a feed body may carry
+// alongside its images and still count as an image post -- a caption, not a
+// teaser. It matches minProseChars in internal/pipeline, the bound below
+// which the summarizer skips a body as having nothing to say.
+const imagePostMaxCaptionChars = 100
+
 // syndicationFooterRes match the trailing boilerplate that feed plugins append
 // to each item: WordPress/Yoast's "The post X appeared first on Y." and the
 // "continue reading" links that stand in for the body of an excerpt. Each is
@@ -252,6 +258,15 @@ func isTruncated(content string) bool {
 		return textLength(core) < minTextChars
 	}
 
+	// A post that is its images, with at most a caption, is complete as the
+	// feed delivers it. There is no more text on the page to get, and asking
+	// readability for some anyway gets the longest text the page has instead:
+	// on a blog, the sidebar. Explicit markers and the syndication footer are
+	// checked first, so a thumbnail above a teaser is still fetched.
+	if textLength(html.UnescapeString(plain)) < imagePostMaxCaptionChars && countContentImages(content) > 0 {
+		return false
+	}
+
 	if textLength(content) < minTextChars {
 		// Short content that ends with sentence-final punctuation is likely an
 		// intentional short post (quip, aside), not a truncated excerpt.
@@ -368,12 +383,26 @@ func extractLinkPostURL(content, articleURL string) string {
 // it, a related-posts box, a "N thoughts on" heading -- so a match on it says
 // nothing about whether the extraction is the body.
 //
-// Returns true (allows replacement) when feed content is too short to judge.
+// When the feed has too little text to form a phrase, its images stand in:
+// a post that is only a screenshot has no words to match, and readability's
+// retry pass then hands back the page's longest text, which on a blog is the
+// sidebar. The extraction must carry at least one of the feed's images. With
+// neither text nor images there is nothing to judge, and replacement is
+// allowed.
 func feedContentOverlaps(feedContent, extracted string) bool {
 	feedPlain := strings.ToLower(stripSyndicationFooter(strings.TrimSpace(stripTags(feedContent))))
 	words := strings.Fields(feedPlain)
 	if len(words) < 3 {
-		return true // Not enough feed content to judge
+		feedImages := contentImageSrcs(feedContent)
+		if len(feedImages) == 0 {
+			return true // Not enough feed content to judge
+		}
+		for src := range contentImageSrcs(extracted) {
+			if feedImages[src] {
+				return true
+			}
+		}
+		return false
 	}
 
 	extractedPlain := strings.ToLower(stripTags(extracted))
@@ -405,19 +434,35 @@ func gainsImages(feedContent, extracted string) bool {
 // URL. Lazy-load placeholders (a data: URI with the real address in
 // data-src) are not counted: the reader sees a blank pixel.
 func countContentImages(content string) int {
+	n := 0
+	walkContentImages(content, func(string) { n++ })
+	return n
+}
+
+// contentImageSrcs returns the set of fetchable image URLs in content, by the
+// same rule countContentImages counts them.
+func contentImageSrcs(content string) map[string]bool {
+	srcs := map[string]bool{}
+	walkContentImages(content, func(src string) { srcs[src] = true })
+	return srcs
+}
+
+// walkContentImages calls fn with the src of every <img> whose src is an
+// http(s) URL.
+func walkContentImages(content string, fn func(src string)) {
 	doc, err := html.Parse(strings.NewReader(content))
 	if err != nil {
-		return 0
+		return
 	}
-	n := 0
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
 		if node.Type == html.ElementNode && node.Data == "img" {
 			for _, a := range node.Attr {
 				if a.Key == "src" {
-					src := strings.ToLower(strings.TrimSpace(a.Val))
-					if strings.HasPrefix(src, "https://") || strings.HasPrefix(src, "http://") {
-						n++
+					src := strings.TrimSpace(a.Val)
+					lower := strings.ToLower(src)
+					if strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "http://") {
+						fn(src)
 					}
 					break
 				}
@@ -428,7 +473,6 @@ func countContentImages(content string) int {
 		}
 	}
 	walk(doc)
-	return n
 }
 
 // textLength counts non-whitespace characters outside of HTML tags.

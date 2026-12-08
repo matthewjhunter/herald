@@ -83,6 +83,48 @@ func TestIsTruncated_HTMLFull(t *testing.T) {
 	}
 }
 
+// --- image-post tests ---
+
+// A post whose body is its images -- a screenshot, a meme, a cartoon with at
+// most a caption -- is complete as the feed delivers it. Fetching the page
+// for it finds no text worth the name, and readability then returns the
+// longest text on the page, which on a blog is the sidebar.
+func TestIsTruncated_ImagePostIsComplete(t *testing.T) {
+	img := `<div class="separator"><a href="https://example.com/s1600/shot.png"><img src="https://example.com/s1600/shot.png" width="320"/></a></div>`
+	cases := map[string]string{
+		"blogger image only": imageOnlyFeedContent,
+		"image with caption": `<p>Today's cartoon</p>` + img,
+		"two images":         img + `<br/>` + img,
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			if isTruncated(content) {
+				t.Errorf("expected image post to count as complete: %q", content)
+			}
+		})
+	}
+}
+
+// An image does not excuse an excerpt: a thumbnail above a teaser is still a
+// teaser, and a lazy-load placeholder is not an image the reader can see.
+func TestIsTruncated_ImageDoesNotExcuseExcerpt(t *testing.T) {
+	thumb := `<img src="https://example.com/thumb-150x150.jpg"/>`
+	cases := map[string]string{
+		"thumbnail and ellipsis": thumb + `<p>The city council voted last night to...</p>`,
+		"thumbnail and footer": thumb + `<p>The post <a href="https://example.com/a">Some Title</a>` +
+			` appeared first on <a href="https://example.com">Example</a>.</p>`,
+		"thumbnail and long teaser": thumb + "<p>" + repeatStr("The council voted on the budget and the parks plan ", 4) + "</p>",
+		"lazy placeholder only":     `<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="https://example.com/real.jpg"/>`,
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			if !isTruncated(content) {
+				t.Errorf("expected excerpt to stay truncated despite an image: %q", content)
+			}
+		})
+	}
+}
+
 // --- syndication-footer tests ---
 
 // Excerpt-only WordPress feeds append a "The post X appeared first on Y."
@@ -601,6 +643,80 @@ func TestFeedContentOverlaps_ShortFeedContent(t *testing.T) {
 	// Feed content too short to form a 3-word phrase — allow replacement.
 	if !feedContentOverlaps("Short excerpt", "completely different text here") {
 		t.Error("expected short feed content to allow replacement (not enough to judge)")
+	}
+}
+
+// imageOnlyFeedContent is a Blogger post that is nothing but a screenshot in
+// the lightbox link Blogger wraps every image in: no text to compare, but the
+// image itself is the post.
+const imageOnlyFeedContent = `<p>&nbsp;</p><div class="separator" style="clear: both; text-align: center;"><a href="https://blogger.googleusercontent.com/img/b/R29v/AVvXsEg/s1600/image.png" style="margin-left: 1em; margin-right: 1em;"><img alt="" data-original-height="608" data-original-width="894" height="218" src="https://blogger.googleusercontent.com/img/b/R29v/AVvXsEg/s1600/image.png" width="320" /></a></div><br /><p></p>`
+
+// elmTreeSidebar is what readability returns for that post's page: the post
+// body is too short to win, so the retry pass takes the sidebar.
+const elmTreeSidebar = `<div><h2>E-mail me</h2><p>at elmtreeforge at att point net</p></div>
+<div><p><i>Of all tyrannies, a tyranny exercised for the good of its victims may be
+the most oppressive. It may be better to live under robber barons than under
+omnipotent moral busybodies.</i> - C.S. Lewis</p>
+<p>Y'all got on this boat for different reasons, but y'all come to the same place.
+So now I'm asking more of you than I have before. Maybe all. - Capt. Mal</p></div>`
+
+func TestFeedContentOverlaps_ImageOnlyFeedRejectsSidebar(t *testing.T) {
+	if feedContentOverlaps(imageOnlyFeedContent, elmTreeSidebar) {
+		t.Error("an extraction that drops the feed's only image should not count as overlap")
+	}
+}
+
+func TestFeedContentOverlaps_ImageOnlyFeedKeepsImage(t *testing.T) {
+	extracted := `<div><p>Here is the screenshot, and some words around it.</p>
+<img src="https://blogger.googleusercontent.com/img/b/R29v/AVvXsEg/s1600/image.png"/></div>`
+	if !feedContentOverlaps(imageOnlyFeedContent, extracted) {
+		t.Error("an extraction that carries the feed's image should count as overlap")
+	}
+}
+
+func TestFetchFullTextForArticles_ImageOnlyPostKeepsFeedContent(t *testing.T) {
+	page := `<!DOCTYPE html><html><body>
+<div class="main"><div class="post-body entry-content">` + imageOnlyFeedContent + `</div></div>
+<div class="sidebar"><div id="Text1"><h2>E-mail me</h2><p>at elmtreeforge at att point net</p></div>
+<div id="Text2"><p>` + strings.Repeat("Of all tyrannies, a tyranny exercised for the good of its victims may be the most oppressive. ", 12) + `- C.S. Lewis</p></div></div>
+</body></html>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, page)
+	}))
+	defer srv.Close()
+
+	store := newFullTextTestStore(t)
+	feedID, _ := store.AddFeed(srv.URL, "Image Post Feed", "")
+	pub := time.Now()
+	articleID, err := store.AddArticle(&storage.Article{
+		FeedID:        feedID,
+		GUID:          "image-only-post",
+		Title:         "You Cannot Hate Our Professional Media Enough, Part 872",
+		URL:           srv.URL,
+		Content:       imageOnlyFeedContent,
+		PublishedDate: &pub,
+	})
+	if err != nil {
+		t.Fatalf("AddArticle: %v", err)
+	}
+
+	n, err := NewFetcher(store).FetchFullTextForArticles(context.Background())
+	if err != nil {
+		t.Fatalf("FetchFullTextForArticles: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("expected the sidebar extraction to be rejected, got %d updates", n)
+	}
+	got, err := store.GetArticle(articleID)
+	if err != nil {
+		t.Fatalf("GetArticle: %v", err)
+	}
+	if !strings.Contains(got.Content, "s1600/image.png") {
+		t.Errorf("feed image lost from stored content:\n%s", got.Content)
+	}
+	if strings.Contains(got.Content, "tyrannies") {
+		t.Error("sidebar stored as article content")
 	}
 }
 
