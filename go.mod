@@ -5,7 +5,7 @@ go 1.26.11
 require (
 	codeberg.org/readeck/go-readability/v2 v2.1.3
 	github.com/go-shiori/dom v0.0.0-20230515143342-73569d674e1c
-	github.com/golang-jwt/jwt/v5 v5.3.1
+	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/infodancer/authz v0.1.0
 	github.com/infodancer/logging v0.1.3
 	github.com/infodancer/logging/httplog v0.1.2
