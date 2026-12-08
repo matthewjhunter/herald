@@ -604,6 +604,80 @@ func TestFeedContentOverlaps_ShortFeedContent(t *testing.T) {
 	}
 }
 
+// imageOnlyFeedContent is a Blogger post that is nothing but a screenshot in
+// the lightbox link Blogger wraps every image in: no text to compare, but the
+// image itself is the post.
+const imageOnlyFeedContent = `<p>&nbsp;</p><div class="separator" style="clear: both; text-align: center;"><a href="https://blogger.googleusercontent.com/img/b/R29v/AVvXsEg/s1600/image.png" style="margin-left: 1em; margin-right: 1em;"><img alt="" data-original-height="608" data-original-width="894" height="218" src="https://blogger.googleusercontent.com/img/b/R29v/AVvXsEg/s1600/image.png" width="320" /></a></div><br /><p></p>`
+
+// elmTreeSidebar is what readability returns for that post's page: the post
+// body is too short to win, so the retry pass takes the sidebar.
+const elmTreeSidebar = `<div><h2>E-mail me</h2><p>at elmtreeforge at att point net</p></div>
+<div><p><i>Of all tyrannies, a tyranny exercised for the good of its victims may be
+the most oppressive. It may be better to live under robber barons than under
+omnipotent moral busybodies.</i> - C.S. Lewis</p>
+<p>Y'all got on this boat for different reasons, but y'all come to the same place.
+So now I'm asking more of you than I have before. Maybe all. - Capt. Mal</p></div>`
+
+func TestFeedContentOverlaps_ImageOnlyFeedRejectsSidebar(t *testing.T) {
+	if feedContentOverlaps(imageOnlyFeedContent, elmTreeSidebar) {
+		t.Error("an extraction that drops the feed's only image should not count as overlap")
+	}
+}
+
+func TestFeedContentOverlaps_ImageOnlyFeedKeepsImage(t *testing.T) {
+	extracted := `<div><p>Here is the screenshot, and some words around it.</p>
+<img src="https://blogger.googleusercontent.com/img/b/R29v/AVvXsEg/s1600/image.png"/></div>`
+	if !feedContentOverlaps(imageOnlyFeedContent, extracted) {
+		t.Error("an extraction that carries the feed's image should count as overlap")
+	}
+}
+
+func TestFetchFullTextForArticles_ImageOnlyPostKeepsFeedContent(t *testing.T) {
+	page := `<!DOCTYPE html><html><body>
+<div class="main"><div class="post-body entry-content">` + imageOnlyFeedContent + `</div></div>
+<div class="sidebar"><div id="Text1"><h2>E-mail me</h2><p>at elmtreeforge at att point net</p></div>
+<div id="Text2"><p>` + strings.Repeat("Of all tyrannies, a tyranny exercised for the good of its victims may be the most oppressive. ", 12) + `- C.S. Lewis</p></div></div>
+</body></html>`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		fmt.Fprint(w, page)
+	}))
+	defer srv.Close()
+
+	store := newFullTextTestStore(t)
+	feedID, _ := store.AddFeed(srv.URL, "Image Post Feed", "")
+	pub := time.Now()
+	articleID, err := store.AddArticle(&storage.Article{
+		FeedID:        feedID,
+		GUID:          "image-only-post",
+		Title:         "You Cannot Hate Our Professional Media Enough, Part 872",
+		URL:           srv.URL,
+		Content:       imageOnlyFeedContent,
+		PublishedDate: &pub,
+	})
+	if err != nil {
+		t.Fatalf("AddArticle: %v", err)
+	}
+
+	n, err := NewFetcher(store).FetchFullTextForArticles(context.Background())
+	if err != nil {
+		t.Fatalf("FetchFullTextForArticles: %v", err)
+	}
+	if n != 0 {
+		t.Fatalf("expected the sidebar extraction to be rejected, got %d updates", n)
+	}
+	got, err := store.GetArticle(articleID)
+	if err != nil {
+		t.Fatalf("GetArticle: %v", err)
+	}
+	if !strings.Contains(got.Content, "s1600/image.png") {
+		t.Errorf("feed image lost from stored content:\n%s", got.Content)
+	}
+	if strings.Contains(got.Content, "tyrannies") {
+		t.Error("sidebar stored as article content")
+	}
+}
+
 func TestFeedContentOverlaps_EmptyFeed(t *testing.T) {
 	if !feedContentOverlaps("", "any extracted content here") {
 		t.Error("expected empty feed content to allow replacement")
