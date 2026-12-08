@@ -83,6 +83,48 @@ func TestIsTruncated_HTMLFull(t *testing.T) {
 	}
 }
 
+// --- image-post tests ---
+
+// A post whose body is its images -- a screenshot, a meme, a cartoon with at
+// most a caption -- is complete as the feed delivers it. Fetching the page
+// for it finds no text worth the name, and readability then returns the
+// longest text on the page, which on a blog is the sidebar.
+func TestIsTruncated_ImagePostIsComplete(t *testing.T) {
+	img := `<div class="separator"><a href="https://example.com/s1600/shot.png"><img src="https://example.com/s1600/shot.png" width="320"/></a></div>`
+	cases := map[string]string{
+		"blogger image only": imageOnlyFeedContent,
+		"image with caption": `<p>Today's cartoon</p>` + img,
+		"two images":         img + `<br/>` + img,
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			if isTruncated(content) {
+				t.Errorf("expected image post to count as complete: %q", content)
+			}
+		})
+	}
+}
+
+// An image does not excuse an excerpt: a thumbnail above a teaser is still a
+// teaser, and a lazy-load placeholder is not an image the reader can see.
+func TestIsTruncated_ImageDoesNotExcuseExcerpt(t *testing.T) {
+	thumb := `<img src="https://example.com/thumb-150x150.jpg"/>`
+	cases := map[string]string{
+		"thumbnail and ellipsis": thumb + `<p>The city council voted last night to...</p>`,
+		"thumbnail and footer": thumb + `<p>The post <a href="https://example.com/a">Some Title</a>` +
+			` appeared first on <a href="https://example.com">Example</a>.</p>`,
+		"thumbnail and long teaser": thumb + "<p>" + repeatStr("The council voted on the budget and the parks plan ", 4) + "</p>",
+		"lazy placeholder only":     `<img src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" data-src="https://example.com/real.jpg"/>`,
+	}
+	for name, content := range cases {
+		t.Run(name, func(t *testing.T) {
+			if !isTruncated(content) {
+				t.Errorf("expected excerpt to stay truncated despite an image: %q", content)
+			}
+		})
+	}
+}
+
 // --- syndication-footer tests ---
 
 // Excerpt-only WordPress feeds append a "The post X appeared first on Y."

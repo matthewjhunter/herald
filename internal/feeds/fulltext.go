@@ -47,6 +47,12 @@ var emailRe = regexp.MustCompile(
 // treated as a truncated excerpt.
 const minTextChars = 500
 
+// imagePostMaxCaptionChars is the most visible text a feed body may carry
+// alongside its images and still count as an image post -- a caption, not a
+// teaser. It matches minProseChars in internal/pipeline, the bound below
+// which the summarizer skips a body as having nothing to say.
+const imagePostMaxCaptionChars = 100
+
 // syndicationFooterRes match the trailing boilerplate that feed plugins append
 // to each item: WordPress/Yoast's "The post X appeared first on Y." and the
 // "continue reading" links that stand in for the body of an excerpt. Each is
@@ -250,6 +256,15 @@ func isTruncated(content string) bool {
 	// decides -- only the "ends with punctuation" credit is withdrawn.
 	if core := strings.TrimSpace(stripSyndicationFooter(plain)); len(core) < len(plain) {
 		return textLength(core) < minTextChars
+	}
+
+	// A post that is its images, with at most a caption, is complete as the
+	// feed delivers it. There is no more text on the page to get, and asking
+	// readability for some anyway gets the longest text the page has instead:
+	// on a blog, the sidebar. Explicit markers and the syndication footer are
+	// checked first, so a thumbnail above a teaser is still fetched.
+	if textLength(html.UnescapeString(plain)) < imagePostMaxCaptionChars && countContentImages(content) > 0 {
+		return false
 	}
 
 	if textLength(content) < minTextChars {
