@@ -10,7 +10,9 @@ jobs:
   cleanup:
     # See pr-preview.yml: inert until the runner exists and the preview is
     # enabled, so a closed PR doesn't queue forever against a missing runner.
-    if: ${{ vars.HERALD_PREVIEW_ENABLED == 'true' }}
+    # A fork PR never gets a preview (pr-preview.yml), so there is nothing to
+    # remove, and no reason to start a job on the self-hosted runner for one.
+    if: ${{ vars.HERALD_PREVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.fork == false }}
     runs-on: [self-hosted, linux, docker-web]
     steps:
       - name: Remove preview container, image, and database

@@ -68,8 +68,14 @@ jobs:
     # repo variable HERALD_PREVIEW_ENABLED is set to "true". Without this guard
     # the job would queue forever against a missing runner, leaving every PR
     # with a stuck check. Enable once the homelab runner play has been applied.
+    #
+    # Never for a pull request from a fork: this job builds and runs the PR's
+    # code on a self-hosted runner with Docker access. The condition stops an
+    # approved fork PR from reaching that runner through this workflow; it is
+    # not a boundary against a PR that edits the workflow itself, which only
+    # the approval gate for outside contributors covers.
     needs: check
-    if: ${{ vars.HERALD_PREVIEW_ENABLED == 'true' && needs.check.outputs.image_changed == 'true' }}
+    if: ${{ vars.HERALD_PREVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.fork == false && needs.check.outputs.image_changed == 'true' }}
     runs-on: [self-hosted, linux, docker-web]
     steps:
       - uses: actions/checkout@v7
