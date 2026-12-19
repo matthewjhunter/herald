@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   sweep:
+    # Inert along with pr-preview.yml and pr-cleanup.yml: with previews off
+    # there is no runner for this, and the job would queue until it timed out.
+    if: ${{ vars.HERALD_PREVIEW_ENABLED == 'true' }}
     uses: infodancer/workflows/.github/workflows/pr-preview-sweep.yml@v0
     with:
       slug: herald
