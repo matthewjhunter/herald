@@ -1,19 +1,22 @@
 name: Auto-merge Dependabot PRs
 
-on: pull_request
+# Thin caller: the decision about what may merge lives in
+# infodancer/workflows. See that repo's README.
+on:
+  workflow_run:
+    workflows: ["CI", "PR Preview"] # every workflow that runs on PRs
+    types: [completed]
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   auto-merge:
-    if: github.actor == 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: dependabot/fetch-metadata@v3
-        id: metadata
-      - run: gh pr merge --auto --squash "$PR_URL"
-        env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    permissions:
+      contents: write # merge
+      pull-requests: write # merge
+      checks: read
+      actions: write # start the image build
+    uses: infodancer/workflows/.github/workflows/dependabot-auto-merge.yml@v0
+    with:
+      # A merge made with GITHUB_TOKEN does not trigger the image build.
+      dispatch_after_merge: docker.yml
