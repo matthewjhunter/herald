@@ -23,7 +23,7 @@ require (
 	github.com/pgvector/pgvector-go/pgx v0.4.1
 	github.com/pressly/goose/v3 v3.30.2
 	github.com/spf13/cobra v1.10.2
-	golang.org/x/image v0.48.0
+	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
 )
 
