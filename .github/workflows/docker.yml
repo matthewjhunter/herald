@@ -55,6 +55,12 @@ jobs:
 
   docker:
     name: Build and Push
+    # One at a time per branch, or an older build could finish last and
+    # overwrite `latest`. A newer build replaces one still waiting.
+    # On this job, not the workflow: the check has to run for every push.
+    concurrency:
+      group: image-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     needs: check
     if: needs.check.outputs.image_changed == 'true'
